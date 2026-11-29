@@ -26,6 +26,7 @@ import AVFoundation
 import SafariServices
 #if os(macOS)
 import AppKit
+import CoreAudio
 #else
 import SQLite3
 #endif
@@ -199,6 +200,12 @@ final class AudioPlayer: NSObject, AVAudioPlayerDelegate {
             let player = try AVAudioPlayer(data: bytes)
             player.delegate = delegate
             player.volume = Float(max(0, min(1, volume)))
+            #if os(macOS)
+            // The player follows the default output device on its own, but not when it changes while macOS has the app
+            // extension suspended: once Bluetooth headphones connected again with a new ID, it kept the old one and
+            // failed to play until the app extension quit. So it is given the device that is the default now.
+            player.currentDevice = defaultOutputDeviceUid()
+            #endif
             guard player.play() else {
                 deactivate()
                 completion(["error": "The audio could not be played"])
@@ -253,6 +260,21 @@ final class AudioPlayer: NSObject, AVAudioPlayerDelegate {
         try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
         #endif
     }
+
+    #if os(macOS)
+    /// The UID of the default output device, or nil to play to the default device however the player finds it.
+    private static func defaultOutputDeviceUid() -> String? {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var device = AudioObjectID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr else { return nil }
+        address.mSelector = kAudioDevicePropertyDeviceUID
+        var uid: Unmanaged<CFString>?
+        size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &uid) == noErr, let uid else { return nil }
+        return uid.takeRetainedValue() as String
+    }
+    #endif
 }
 
 #if os(iOS)
