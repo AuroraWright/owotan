@@ -249,6 +249,13 @@ export class Backend {
         this._safariAppExtensionPortKeepsLoaded = false;
         /** @type {?chrome.runtime.Port} */
         this._safariAppExtensionPort = null;
+        /**
+         * The ports to and from this page that are open, kept so that they aren't garbage collected while open: Safari
+         * closes a port when it is, which makes it forget the page's other ports too (see _reopenSafariAppExtensionPort)
+         * with no event to open the app extension's port again.
+         * @type {Set<chrome.runtime.Port>}
+         */
+        this._openPorts = new Set();
         /** @type {Map<number, {port: chrome.runtime.Port, callback: (response: unknown) => void}>} */
         this._tabMessagePortCallbacks = new Map();
         /** @type {number} */
@@ -795,7 +802,7 @@ export class Backend {
      * @param {chrome.runtime.Port} port
      */
     _onConnect(port) {
-        port.onDisconnect.addListener(this._reopenSafariAppExtensionPort.bind(this));
+        this._keepPortOpen(port);
         /** @type {import('web-extension').MessagePortDetails} */
         let portDetails;
         try {
@@ -837,6 +844,20 @@ export class Backend {
                 this._tabMessagePortCallbacks.delete(id);
                 details.callback(void 0);
             }
+        });
+    }
+
+    /**
+     * Keeps a port until it disconnects, and then opens the app extension's port again, as Safari forgets this page's
+     * other ports (see _reopenSafariAppExtensionPort). Safari gives a port from a frame of a tab that is closing no tab,
+     * and those were left to be garbage collected, which unloaded the background page 30 s later.
+     * @param {chrome.runtime.Port} port
+     */
+    _keepPortOpen(port) {
+        this._openPorts.add(port);
+        port.onDisconnect.addListener(() => {
+            this._openPorts.delete(port);
+            this._reopenSafariAppExtensionPort();
         });
     }
 
@@ -1691,13 +1712,18 @@ export class Backend {
         /** @type {?chrome.runtime.Port} */
         let targetPort = chrome.tabs.connect(this._getCurrentTabId(targetTabId), {frameId: targetFrameId, name: JSON.stringify(targetDetails)});
 
+        this._openPorts.add(sourcePort);
+        this._openPorts.add(targetPort);
+
         const cleanup = () => {
             this._checkLastError(chrome.runtime.lastError);
             if (targetPort !== null) {
+                this._openPorts.delete(targetPort);
                 targetPort.disconnect();
                 targetPort = null;
             }
             if (sourcePort !== null) {
+                this._openPorts.delete(sourcePort);
                 sourcePort.disconnect();
                 sourcePort = null;
             }

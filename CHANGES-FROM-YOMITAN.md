@@ -105,7 +105,10 @@ Along the way it also fixes some performance and layout problems.
   and pages' heartbeats don't always reach it in time, as Safari delays the timers of pages that aren't shown. It was
   unloaded every few minutes while Safari was in the background, and the next lookup waited for it to load again; on
   macOS a tab also showed for a moment. The background page now posts to a page's port every minute, which keeps it
-  loaded while a page has OwOtan.
+  loaded while a page has OwOtan. On macOS, it keeps a port to the app extension open instead, so that it stays
+  loaded for the Yomitan API while no page has OwOtan. It also holds on to every port until the port disconnects:
+  Safari closes a port that is garbage collected and then forgets the page's other ports too, and a port from a tab
+  that was closing, which the background page didn't keep, unloaded it about 45 s later.
 - **Exports on iOS.** Exported settings and Anki decks go to the share sheet, since Safari on iOS can't download
   files from extension pages.
 - **Layout on small screens.**
