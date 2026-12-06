@@ -104,7 +104,7 @@ export class AnkiSyncClient {
     async login(username, password) {
         const result = await this._request('hostKey', {u: username, p: password});
         if (!isObjectNotArray(result) || typeof result.key !== 'string') {
-            throw new AnkiSyncError('The sync server did not log in', 200);
+            throw new AnkiSyncError('Sync server returned an invalid login response', 200);
         }
         this._hostKey = result.key;
         return result.key;
@@ -122,7 +122,7 @@ export class AnkiSyncClient {
             typeof result.scm !== 'number' ||
             typeof result.usn !== 'number'
         ) {
-            throw new AnkiSyncError('The sync server described the collection in a way that cannot be read', 200);
+            throw new AnkiSyncError('Sync server returned invalid collection metadata', 200);
         }
         return {
             mod: result.mod,
@@ -143,7 +143,7 @@ export class AnkiSyncClient {
     async start(minUsn, localIsNewer = false) {
         const result = await this._request('start', {minUsn, lnewer: localIsNewer});
         if (!isObjectNotArray(result)) {
-            throw new AnkiSyncError('The sync server sent deleted objects that cannot be read', 200);
+            throw new AnkiSyncError('Sync server returned invalid deletion data', 200);
         }
         return {
             cards: getNumbers(result.cards),
@@ -165,7 +165,7 @@ export class AnkiSyncClient {
         if (typeof creationStamp !== 'undefined') { sentChanges.crt = creationStamp; }
         const result = await this._request('applyChanges', {changes: sentChanges});
         if (!isObjectNotArray(result)) {
-            throw new AnkiSyncError('The sync server sent changes that cannot be read', 200);
+            throw new AnkiSyncError('Sync server returned invalid change data', 200);
         }
         /** @type {import('anki-sync').Notetype[]} */
         const notetypes = [];
@@ -235,7 +235,7 @@ export class AnkiSyncClient {
     async chunk() {
         const result = await this._request('chunk', {});
         if (!isObjectNotArray(result)) {
-            throw new AnkiSyncError('The sync server sent changes that cannot be read', 200);
+            throw new AnkiSyncError('Sync server returned invalid change data', 200);
         }
         /** @type {import('anki-sync').ChunkNote[]} */
         const notes = [];
@@ -283,7 +283,7 @@ export class AnkiSyncClient {
         // counts nor graves
         const result = await this._request('sanityCheck2', {client: [[0, 0, 0], cards, notes, reviews, 0, notetypes, decks, deckPresets]});
         if (!isObjectNotArray(result) || (result.status !== 'ok' && result.status !== 'bad')) {
-            throw new AnkiSyncError('The sync server sent a check that cannot be read', 200);
+            throw new AnkiSyncError('Sync server returned an invalid response to the collection check', 200);
         }
         if (result.status === 'ok') { return null; }
         /** @type {unknown} */
@@ -323,7 +323,7 @@ export class AnkiSyncClient {
     async beginMediaSync() {
         const result = await this._requestMedia('begin', new TextEncoder().encode(JSON.stringify({v: this._getClientVersion()})));
         if (!isObjectNotArray(result) || typeof result.usn !== 'number') {
-            throw new AnkiSyncError('The sync server did not start a media sync', 200);
+            throw new AnkiSyncError('Could not start a media sync on the sync server', 200);
         }
         return result.usn;
     }
@@ -337,7 +337,7 @@ export class AnkiSyncClient {
         const result = await this._requestMedia('uploadChanges', await createMediaUploadZip(files));
         // [processed, current_usn]
         if (!Array.isArray(result) || result[0] !== files.length) {
-            throw new AnkiSyncError('The sync server did not take all the media files', 200);
+            throw new AnkiSyncError('Sync server did not accept all media files', 200);
         }
     }
 
@@ -369,10 +369,10 @@ export class AnkiSyncClient {
     async _requestMedia(method, body) {
         const result = await this._send(`msync/${method}`, body);
         if (!isObjectNotArray(result)) {
-            throw new AnkiSyncError('The sync server sent a media response that cannot be read', 200);
+            throw new AnkiSyncError('Sync server returned an invalid media sync response', 200);
         }
         if (typeof result.err === 'string' && result.err.length > 0) {
-            throw new AnkiSyncError(`The sync server answered with the error: ${result.err}`, 200);
+            throw new AnkiSyncError(`Sync server error: ${result.err}`, 200);
         }
         return result.data;
     }
@@ -412,7 +412,7 @@ export class AnkiSyncClient {
                 credentials: 'omit',
             });
         } catch (e) {
-            throw new AnkiSyncError(`Cannot connect to the sync server (${e instanceof Error ? e.message : `${e}`})`, 0);
+            throw new AnkiSyncError(`Could not connect to the sync server (${e instanceof Error ? e.message : `${e}`})`, 0);
         }
     }
 
@@ -434,7 +434,7 @@ export class AnkiSyncClient {
             // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
             content = /** @type {Uint8Array} */ (Number.isFinite(size) && size > 0 ? decompress(compressed, new Uint8Array(size)) : decompress(compressed));
         } catch (e) {
-            throw new AnkiSyncError(`The sync server sent a response that cannot be decompressed (${e instanceof Error ? e.message : `${e}`})`, response.status);
+            throw new AnkiSyncError(`Could not decompress sync server response (${e instanceof Error ? e.message : `${e}`})`, response.status);
         }
         return parseJson(new TextDecoder().decode(content));
     }
@@ -447,7 +447,7 @@ export class AnkiSyncClient {
 async function getErrorMessage(response) {
     switch (response.status) {
         case 403:
-            return 'The username or password is wrong, or the login has expired';
+            return 'Incorrect username or password, or your session has expired';
         case 409:
             return 'Another device is syncing the collection';
     }
@@ -457,7 +457,7 @@ async function getErrorMessage(response) {
     } catch (e) {
         // NOP
     }
-    return `The sync server answered with the error ${response.status}${text.length > 0 ? `: ${text.substring(0, 200)}` : ''}`;
+    return `Sync server returned error ${response.status}${text.length > 0 ? `: ${text.substring(0, 200)}` : ''}`;
 }
 
 /**

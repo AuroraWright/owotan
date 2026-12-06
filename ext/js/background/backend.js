@@ -1107,7 +1107,7 @@ export class Backend {
         if (collectionInfo !== null) {
             return {...collectionInfo, source: 'sync-server'};
         }
-        const {info} = await sendAppExtensionMessage({action: 'getAnkiMobileInfo'}, 'Cannot read the decks and note types from AnkiMobile');
+        const {info} = await sendAppExtensionMessage({action: 'getAnkiMobileInfo'}, 'Could not read decks and note types from AnkiMobile');
         return typeof info === 'string' ? this._normalizeAnkiMobileInfo(parseJson(info)) : null;
     }
 
@@ -1116,8 +1116,8 @@ export class Backend {
         const tabId = sender.tab?.id;
         if (typeof tabId !== 'number') { throw new Error('AnkiMobile can only be opened from a tab'); }
         // AnkiMobile can only give them to an app, which keeps them for this extension (SceneDelegate.swift)
-        const {callbackUrl} = await sendAppExtensionMessage({action: 'getAnkiMobileInfoCallbackUrl'}, 'Cannot ask AnkiMobile for its decks and note types');
-        if (typeof callbackUrl !== 'string') { throw new Error('Cannot ask AnkiMobile for its decks and note types'); }
+        const {callbackUrl} = await sendAppExtensionMessage({action: 'getAnkiMobileInfoCallbackUrl'}, 'Could not request decks and note types from AnkiMobile');
+        if (typeof callbackUrl !== 'string') { throw new Error('Could not request decks and note types from AnkiMobile'); }
         await this._openUrlInTab(tabId, this._ankiMobile.getInfoForAddingUrl(callbackUrl));
     }
 
@@ -1127,7 +1127,7 @@ export class Backend {
      * @throws {Error}
      */
     _normalizeAnkiMobileInfo(value) {
-        const error = new Error('AnkiMobile gave decks and note types that cannot be read');
+        const error = new Error('AnkiMobile sent invalid deck and note type data');
         if (!isObjectNotArray(value) || !Array.isArray(value.decks) || !Array.isArray(value.notetypes)) { throw error; }
         /** @type {string[]} */
         const deckNames = [];
@@ -1627,7 +1627,7 @@ export class Backend {
         const disconnect = !this._mecab.isConnected();
         try {
             if ((await this._mecab.getDictionaries()).length === 0) {
-                throw new Error('No MeCab dictionary has been downloaded');
+                throw new Error('No MeCab dictionary is installed');
             }
         } finally {
             // Disconnect if the connection was previously disconnected
@@ -1779,12 +1779,12 @@ export class Backend {
 
     /** @type {import('api').ApiHandler<'playNativeAudio'>} */
     async _onApiPlayNativeAudio({id, data, volume}) {
-        await sendAppExtensionMessage({action: 'playAudio', id, data, volume}, 'Cannot play audio');
+        await sendAppExtensionMessage({action: 'playAudio', id, data, volume}, 'Could not play audio');
     }
 
     /** @type {import('api').ApiHandler<'stopNativeAudio'>} */
     async _onApiStopNativeAudio({id}) {
-        await sendAppExtensionMessage({action: 'stopAudio', id}, 'Cannot stop audio');
+        await sendAppExtensionMessage({action: 'stopAudio', id}, 'Could not stop audio');
     }
 
     /**

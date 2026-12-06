@@ -119,19 +119,19 @@ enum AnkiMobileInfoStorage {
     static func save() -> String {
         // iOS asks the user whether to allow the app to read what another app put on the pasteboard
         guard let data = UIPasteboard.general.data(forPasteboardType: pasteboardType) else {
-            return "AnkiMobile did not give its decks and note types."
+            return "No decks or note types were received from AnkiMobile."
         }
         guard
             let bundleIdentifier = Bundle.main.bundleIdentifier,
             let shared = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.\(bundleIdentifier)")
         else {
-            return "The decks and note types could not be saved."
+            return "Could not save decks and note types."
         }
         do {
             try data.write(to: shared.appendingPathComponent(fileName), options: .atomic)
         } catch {
-            return "The decks and note types could not be saved: \(error.localizedDescription)"
+            return "Could not save decks and note types: \(error.localizedDescription)"
         }
-        return "OwOtan has the decks and note types from AnkiMobile. You can go back to Safari."
+        return "Loaded decks and note types from AnkiMobile. You can now return to Safari."
     }
 }

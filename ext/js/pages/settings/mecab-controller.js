@@ -73,7 +73,7 @@ export class MecabController {
         const fragment = document.createDocumentFragment();
         if (names.length === 0) {
             const item = document.createElement('p');
-            item.textContent = 'No dictionary has been imported.';
+            item.textContent = 'No MeCab dictionaries installed.';
             fragment.appendChild(item);
         }
         for (const name of names) {
@@ -108,10 +108,10 @@ export class MecabController {
             try {
                 response = await fetch(url, {credentials: 'omit', redirect: 'follow', referrerPolicy: 'no-referrer'});
             } catch (e) {
-                throw new Error(`Could not download the dictionary: ${toError(e).message}`);
+                throw new Error(`Could not download dictionary: ${toError(e).message}`);
             }
             if (!response.ok) {
-                throw new Error(`Could not download the dictionary: ${response.status}`);
+                throw new Error(`Could not download dictionary: ${response.status}`);
             }
             const archive = await this._readDownload(response);
             setStatus(this._importResultsContainer, 'Importing\u2026', false);

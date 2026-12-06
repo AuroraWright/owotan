@@ -360,7 +360,7 @@ export class AnkiController {
         const fromSyncServer = this._ankiMobileInfo !== null && this._ankiMobileInfo.source === 'sync-server';
         this._ankiMobileInfoButton.disabled = fromSyncServer;
         this._ankiMobileInfoDescription.textContent = fromSyncServer ?
-            'They come from the sync server collection while you are logged in.' :
+            'Decks and note types are loaded from your sync server collection while you are logged in.' :
             this._ankiMobileInfoDescriptionText;
     }
 
@@ -374,7 +374,7 @@ export class AnkiController {
             this._updateAnkiMobileInfoButton();
         }
         if (this._ankiMobileInfo === null) {
-            throw new Error('Load the decks and note types from AnkiMobile, or log in to copy the collection');
+            throw new Error('Load decks and note types from AnkiMobile, or log in to your sync server');
         }
         return this._ankiMobileInfo;
     }

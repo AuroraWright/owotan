@@ -244,7 +244,7 @@ class MecabWorker {
             try {
                 const tagger = createTagger(`-d ${path} -r /mecabrc`);
                 if (tagger === 0) {
-                    throw new Error(`MeCab could not load ${name}: ${getError(0)}`);
+                    throw new Error(`Could not load MeCab dictionary ${name}: ${getError(0)}`);
                 }
                 taggers.set(name, {
                     fields,
@@ -297,7 +297,7 @@ class MecabWorker {
             const names = new Set(entries.map(({filename}) => filename.split('/')[0]));
             const [name] = names;
             if (names.size !== 1 || typeof name === 'undefined' || !DICTIONARY_FIELDS.has(name) || !entries.some(({filename}) => filename === `${name}/sys.dic`)) {
-                throw new Error(`The archive must hold one MeCab dictionary in a directory named ${[...DICTIONARY_FIELDS.keys()].join(', ')}`);
+                throw new Error(`The archive must contain a single MeCab dictionary in a directory named one of: ${[...DICTIONARY_FIELDS.keys()].join(', ')}`);
             }
 
             /** @type {import('blob-file-store').StoredFile[]} */

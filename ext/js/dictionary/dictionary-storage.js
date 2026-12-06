@@ -270,7 +270,7 @@ export class BlobDictionaryStorage {
         return {
             mounts: dictionaries.map(({id, path}, i) => () => {
                 const files = fileLists[i];
-                if (files === null) { throw new Error(`No dictionary ${id}`); }
+                if (files === null) { throw new Error(`Dictionary ${id} not found`); }
                 mountFiles(hoshidicts, path, {files});
             }),
             release: () => {
@@ -338,7 +338,7 @@ export class MemoryDictionaryStorage {
         return {
             mounts: dictionaries.map(({id, path}) => () => {
                 const dictionary = this._dictionaries.get(id);
-                if (typeof dictionary === 'undefined') { throw new Error(`No dictionary ${id}`); }
+                if (typeof dictionary === 'undefined') { throw new Error(`Dictionary ${id} not found`); }
                 const {fs} = hoshidicts;
                 fs.mkdir(path);
                 for (const {name, content} of dictionary.files) {

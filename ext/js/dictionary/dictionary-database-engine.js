@@ -555,7 +555,7 @@ export class DictionaryDatabaseEngine {
         try {
             dictionaryMounts = await this._storage.mount(hoshidicts, dictionaries);
         } catch (e) {
-            log.error(new Error(`Could not load the dictionaries: ${e instanceof Error ? e.message : `${e}`}`));
+            log.error(new Error(`Could not load dictionaries: ${e instanceof Error ? e.message : `${e}`}`));
             this._setMountFailed(true);
             return;
         }

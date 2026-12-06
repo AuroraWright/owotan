@@ -112,11 +112,11 @@ export class AnkiSyncController {
         const username = usernameInput.value.trim();
         const password = passwordInput.value;
         if (serverUrl.length === 0) {
-            this._setStatus('Enter the URL of the sync server', true);
+            this._setStatus('Enter a sync server URL', true);
             return;
         }
         if (username.length === 0 || password.length === 0) {
-            this._setStatus('Enter the username and the password', true);
+            this._setStatus('Enter your username and password', true);
             return;
         }
         await this._run(async () => {
@@ -131,10 +131,10 @@ export class AnkiSyncController {
 
     /** */
     async _update() {
-        this._setStatus('Reading the collection…', false);
+        this._setStatus('Reading collection…', false);
         await this._getCopy().update({
             onProgress: ({noteCount}) => {
-                this._setStatus(`Reading the collection… ${noteCount} ${noteCount === 1 ? 'note' : 'notes'}`, false);
+                this._setStatus(`Reading collection… (${noteCount} ${noteCount === 1 ? 'note' : 'notes'})`, false);
             },
         });
         this._ankiController.reloadAnkiMobileInfo();
@@ -190,7 +190,7 @@ export class AnkiSyncController {
         const server = new URL(getEndpoint(serverUrl)).host;
         const copyStatus = updatedAt === null ?
             'The collection has not been read yet.' :
-            `${noteCount} ${noteCount === 1 ? 'note' : 'notes'}, up to date at ${new Date(updatedAt).toLocaleString()}.`;
+            `${noteCount} ${noteCount === 1 ? 'note' : 'notes'}, up to date as of ${new Date(updatedAt).toLocaleString()}.`;
         this._setStatus(`Logged in to ${server} as ${username}. ${copyStatus}`, false);
         return status;
     }

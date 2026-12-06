@@ -137,7 +137,7 @@ export class DictionaryDatabase {
      */
     async addDictionary(hoshidicts, path, write) {
         if (this._engine === null) {
-            throw new Error('Dictionaries can only be added with a storage in this context');
+            throw new Error('Dictionaries can only be added when direct storage is used');
         }
         return await this._engine.addDictionary(hoshidicts, path, write);
     }

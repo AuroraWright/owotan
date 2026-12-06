@@ -194,7 +194,7 @@ final class YomitanApiServer {
 
     private func handle(_ request: HttpRequest, on connection: HttpConnection) {
         guard request.method == "POST" else {
-            connection.respond(status: 405, contentType: "text/plain", body: Data("\(request.method) method not allowed, only POST is accepted".utf8), headers: ["Allow": "POST"])
+            connection.respond(status: 405, contentType: "text/plain", body: Data("\(request.method) method not allowed; only POST is accepted".utf8), headers: ["Allow": "POST"])
             return
         }
         if request.path.hasPrefix(Self.extensionPathPrefix) {
@@ -210,7 +210,7 @@ final class YomitanApiServer {
             connection.respondJson(status: 200, json: Data("{\"version\": \(Self.version)}".utf8))
         default:
             guard Date().timeIntervalSince(lastPoll) <= Self.extensionTimeout || !waitingPolls.isEmpty else {
-                connection.respondJson(status: 503, json: Data("\"OwOtan is not connected. Enable the Yomitan API in OwOtan's settings in Safari.\"".utf8))
+                connection.respondJson(status: 503, json: Data("\"OwOtan is not connected. Make sure the Yomitan API is enabled in OwOtan's settings in Safari.\"".utf8))
                 return
             }
             let message: [String: Any] = ["action": action, "params": request.queryParameters, "body": String(decoding: request.body, as: UTF8.self)]
@@ -285,7 +285,7 @@ final class YomitanApiServer {
         } else if takenRequests.removeValue(forKey: pendingRequest.id) == nil {
             return
         }
-        pendingRequest.connection.respondJson(status: 504, json: Data("\"OwOtan did not answer in time\"".utf8))
+        pendingRequest.connection.respondJson(status: 504, json: Data("\"OwOtan did not respond in time\"".utf8))
     }
 }
 

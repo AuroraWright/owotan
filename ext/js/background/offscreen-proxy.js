@@ -174,7 +174,7 @@ export class OffscreenProxy {
     async connectToMecabWorker() {
         if (this._currentOffscreenPort === null) {
             void this.sendMessagePromise({action: 'createAndRegisterPortOffscreen'});
-            throw new Error('The offscreen document is not connected yet');
+            throw new Error('Offscreen document is not connected yet');
         }
         const channel = new MessageChannel();
         this.sendMessageViaPort({action: 'connectToMecabWorker'}, [channel.port2]);

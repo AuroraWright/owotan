@@ -352,7 +352,7 @@ export function readBlobs(blobs) {
             ++end;
         }
         const content = new Uint8Array(reader.readAsArrayBuffer(new Blob(blobs.slice(start, end))));
-        if (content.byteLength !== size) { throw new Error('Could not read the whole content of the files'); }
+        if (content.byteLength !== size) { throw new Error('Could not read the full contents of the files'); }
         let position = 0;
         for (let i = start; i < end; ++i) {
             const blobSize = blobs[i].size;

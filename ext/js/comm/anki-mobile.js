@@ -72,7 +72,7 @@ export class AnkiMobile {
         }
         const mediaType = getMediaTypeFromFileName(fileName);
         if (mediaType === null) {
-            throw new Error(`AnkiMobile cannot add media of the type of ${fileName}`);
+            throw new Error(`Unsupported media file type for AnkiMobile: ${fileName}`);
         }
         this._media.delete(fileName);
         this._media.set(fileName, `data:${mediaType};base64,${content}`);
@@ -194,7 +194,7 @@ export class AnkiMobile {
                 result = result.replaceAll(mediaFileName, dataUrl);
             }
             if (result.includes(mediaFileName)) {
-                throw new Error(`Cannot add ${mediaFileName} to the field ${name}, since only images can be kept in a field with other content`);
+                throw new Error(`Cannot add ${mediaFileName} to field "${name}": AnkiMobile only supports images in fields with other content`);
             }
         }
         return result;

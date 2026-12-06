@@ -118,7 +118,7 @@ class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         // The sandbox does not let the app extension read the app's bundle, but the app extension's identifier is the
         // app's followed by its own name.
         guard let extensionIdentifier = Bundle.main.bundleIdentifier, let dot = extensionIdentifier.lastIndex(of: ".") else {
-            return ["error": "The app was not found"]
+            return ["error": "OwOtan app not found"]
         }
         let bundleIdentifier = String(extensionIdentifier[..<dot])
         if !NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier).isEmpty {
@@ -128,7 +128,7 @@ class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             return ["started": false]
         }
         guard #available(macOS 10.15, *) else {
-            return ["error": "The Yomitan API needs macOS 10.15 or later"]
+            return ["error": "The Yomitan API requires macOS 10.15 or later"]
         }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = false
@@ -187,7 +187,7 @@ final class AudioPlayer: NSObject, AVAudioPlayerDelegate {
         defer { lock.unlock() }
         finish(["stopped": true], deactivating: false)
         guard let bytes = Data(base64Encoded: data) else {
-            completion(["error": "The audio is not base64"])
+            completion(["error": "Invalid base64 audio data"])
             return
         }
         do {
@@ -208,7 +208,7 @@ final class AudioPlayer: NSObject, AVAudioPlayerDelegate {
             #endif
             guard player.play() else {
                 deactivate()
-                completion(["error": "The audio could not be played"])
+                completion(["error": "Could not play the audio"])
                 return
             }
             current = (player, id, completion)
@@ -302,7 +302,7 @@ enum AnkiMobileInfo {
     /// AnkiMobile's JSON, as it gave it.
     static func read() -> [String: Any] {
         guard let url = SharedStorage.directory()?.appendingPathComponent(fileName) else {
-            return ["error": "The storage shared with the app was not found"]
+            return ["error": "Shared app storage not found"]
         }
         guard let data = try? Data(contentsOf: url), let info = String(data: data, encoding: .utf8) else {
             return ["info": NSNull()]
@@ -313,7 +313,7 @@ enum AnkiMobileInfo {
     /// The app's URL scheme is its identifier (build-safari-app.js).
     static func callbackUrl() -> [String: Any] {
         guard let appIdentifier = SharedStorage.appIdentifier() else {
-            return ["error": "The app was not found"]
+            return ["error": "OwOtan app not found"]
         }
         return ["callbackUrl": "\(appIdentifier)://ankimobile-info"]
     }
@@ -350,7 +350,7 @@ enum LocalAudioDatabase {
     static func audio(source: String, file: String) -> [String: Any] {
         query("SELECT data FROM android WHERE file = ?1 AND source = ?2", [file, source]) { statement in
             guard sqlite3_step(statement) == SQLITE_ROW, let bytes = sqlite3_column_blob(statement, 0) else {
-                return ["error": "The audio was not found in \(fileName)"]
+                return ["error": "Audio not found in \(fileName)"]
             }
             let data = Data(bytes: bytes, count: Int(sqlite3_column_bytes(statement, 0)))
             return ["data": data.base64EncodedString()]
@@ -361,7 +361,7 @@ enum LocalAudioDatabase {
         lock.lock()
         defer { lock.unlock() }
         guard let database = open() else {
-            return ["error": "\(fileName) was not found. Copy it to On My iPhone › OwOtan in the Files app, then open the OwOtan app."]
+            return ["error": "\(fileName) was not found. Copy it to On My iPhone (or On My iPad) › OwOtan in the Files app, then open the OwOtan app."]
         }
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK, let statement else {

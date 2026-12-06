@@ -205,14 +205,14 @@ export class AnkiCollectionCopy {
                     // Another device may have synced in the meantime
                     meta = await this._getMeta(client, login);
                     if (needsFullFetch(sync, meta)) {
-                        throw new Error('The collection on the sync server changed, try again');
+                        throw new Error('The collection on the sync server changed; please try again');
                     }
                 }
                 const result = await this._addNoteInSync(client, login, meta, sync, note, allowDuplicate);
                 if (result !== false) { return result; }
                 // The first attempt after the collection was read whole only counts its reviews
                 if (attempt >= 3) {
-                    throw new Error('The sync server did not add the note, since its collection is not the same as the copy');
+                    throw new Error('Could not add note: the collection on the sync server does not match OwOtan\'s local copy');
                 }
             }
         });
@@ -397,12 +397,12 @@ export class AnkiCollectionCopy {
 
             // The note type and the deck are looked for as the server has them now
             const notetype = await this._findNotetype(note.modelName);
-            if (notetype === null) { throw new Error(`The note type ${note.modelName} was not found`); }
+            if (notetype === null) { throw new Error(`Note type "${note.modelName}" was not found`); }
             if (!canAddNotesOfType(notetype)) { return null; }
             const deck = await this._findDeck(note.deckName);
-            if (deck === null) { throw new Error(`The deck ${note.deckName} was not found`); }
+            if (deck === null) { throw new Error(`Deck "${note.deckName}" was not found`); }
             const cardDeck = await this._getDeckForCard(deck, notetype);
-            if (config === null) { throw new Error('The sync server did not send the collection\'s config'); }
+            if (config === null) { throw new Error('Sync server did not return the collection configuration'); }
             // Fields that the note type does not have are left out, as AnkiConnect does
             const fields = notetype.fieldNames.map((name) => (note.fields[name] ?? '').normalize('NFC'));
             const key = getDuplicateKey(fields[0]);
@@ -442,7 +442,7 @@ export class AnkiCollectionCopy {
                 return false;
             }
             if (serverCounts !== null) {
-                log.warn(new Error(`The sync server's counts ${JSON.stringify(serverCounts)} differ from the copy's ${JSON.stringify(counts)} with one note and card more`));
+                log.warn(new Error(`Sync server counts ${JSON.stringify(serverCounts)} differ from local copy counts ${JSON.stringify(counts)} plus one note and one card`));
                 // The server dropped the sync, and the copy is fetched again
                 await this._write(['state'], (transaction) => {
                     transaction.objectStore('state').delete('sync');
@@ -493,15 +493,15 @@ export class AnkiCollectionCopy {
      */
     async _advanceNewCardPosition(client, login, sync, config, creationStamp, nextPosition) {
         if (sync.reviewCount === null) {
-            throw new Error('The collection\'s reviews were not counted, so the next new card\'s position was not changed');
+            throw new Error('Collection reviews were not counted, so the next new card position was not updated');
         }
         // Numbers that are not safe integers might not come back as they were
         if (!hasOnlySafeNumbers(config)) {
-            throw new Error('The collection\'s config has numbers that might change, so the next new card\'s position was not changed');
+            throw new Error('Collection configuration contains numbers that might change, so the next new card position was not updated');
         }
         const meta = await this._getMeta(client, login);
         if (needsFullFetch(sync, meta)) {
-            throw new Error('The collection changed, so the next new card\'s position was not changed');
+            throw new Error('The collection changed, so the next new card position was not updated');
         }
         let finished = false;
         try {
@@ -512,7 +512,7 @@ export class AnkiCollectionCopy {
                 await this._write(['state'], (transaction) => {
                     transaction.objectStore('state').delete('sync');
                 });
-                throw new Error('The sync server\'s counts differ from the copy\'s, so the next new card\'s position was not changed');
+                throw new Error('The sync server\'s counts differ from the local copy\'s, so the next new card position was not updated');
             }
             await client.finish();
             finished = true;
@@ -652,7 +652,7 @@ export class AnkiCollectionCopy {
             const [cardDeck] = /** @type {(import('anki-sync').Deck|undefined)[]} */ (await this._read(['decks'], (transaction) => [transaction.objectStore('decks').get(id)]));
             if (typeof cardDeck !== 'undefined' && !cardDeck.filtered) { return cardDeck; }
         }
-        throw new Error('The Default deck was not found');
+        throw new Error('The "Default" deck was not found');
     }
 
     /**
@@ -769,7 +769,7 @@ export class AnkiCollectionCopy {
             const requests = createRequests(transaction);
             transaction.addEventListener('complete', () => resolve(requests.map((request) => request.result)));
             transaction.addEventListener('error', () => reject(transaction.error));
-            transaction.addEventListener('abort', () => reject(transaction.error ?? new Error('The transaction was aborted')));
+            transaction.addEventListener('abort', () => reject(transaction.error ?? new Error('Database transaction was aborted')));
         });
     }
 
@@ -785,7 +785,7 @@ export class AnkiCollectionCopy {
             write(transaction);
             transaction.addEventListener('complete', () => resolve(void 0));
             transaction.addEventListener('error', () => reject(transaction.error));
-            transaction.addEventListener('abort', () => reject(transaction.error ?? new Error('The transaction was aborted')));
+            transaction.addEventListener('abort', () => reject(transaction.error ?? new Error('Database transaction was aborted')));
         });
     }
 
@@ -917,7 +917,7 @@ function hasOnlySafeNumbers(value) {
  */
 export function getEndpoint(serverUrl) {
     if (serverUrl.length === 0) {
-        throw new Error('Enter the URL of a sync server');
+        throw new Error('Enter a sync server URL');
     }
     const url = new URL(serverUrl);
     if (url.protocol !== 'http:' && url.protocol !== 'https:') {

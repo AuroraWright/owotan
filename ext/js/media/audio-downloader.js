@@ -741,7 +741,7 @@ export class AudioDownloader {
             const index = sourceIds.indexOf(source);
             return index >= 0 ? index : sourceIds.length;
         };
-        const matchTypeNames = reading.length > 0 ? [' (Expression+Reading)', ' (Only Expression)', ' (Only Reading)', ''] : ['', '', '', ''];
+        const matchTypeNames = reading.length > 0 ? [' (Expression+Reading)', ' (Expression Only)', ' (Reading Only)', ''] : ['', '', '', ''];
         return (/** @type {import('audio-downloader').LocalAudioEntry[]} */ (entries))
             .sort((entry1, entry2) => (getMatchType(entry1) - getMatchType(entry2)) || (getSourceOrder(entry1) - getSourceOrder(entry2)))
             .map((entry) => {
@@ -778,7 +778,7 @@ export class AudioDownloader {
      * @returns {Promise<{[key: string]: unknown}>}
      */
     _sendLocalAudioMessage(message) {
-        return sendAppExtensionMessage(message, 'Cannot read android.db');
+        return sendAppExtensionMessage(message, 'Could not read android.db');
     }
 
     /**

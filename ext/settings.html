@@ -192,12 +192,12 @@
                 <div class="settings-item-children more" hidden>
                     <p data-hide-for-browser="safari">
                         To activate the Yomitan API, a native messaging component must be installed.
-                        A setup guide can be found in the <a href="https://github.com/yomidevs/yomitan-api/blob/master/README.md" target="_blank" rel="noopener noreferrer">Yomitan API's README</a>.
+                        A setup guide can be found in the <a href="https://github.com/yomidevs/yomitan-api/blob/master/README.md" target="_blank" rel="noopener noreferrer">Yomitan API README</a>.
                     </p>
                     <p data-show-for-browser="safari">
-                        In Safari, the OwOtan app serves the Yomitan API in place of the native messaging component, with the same requests.
-                        While the API is enabled, the app runs in the background without a window, and it quits soon after the API is disabled.
-                        Another program already serving on the same address, such as another browser's native messaging component, must be stopped first.
+                        In Safari, the OwOtan app serves the Yomitan API in place of the native messaging component and supports the same requests.
+                        While the API is enabled, the app runs in the background without a window and quits shortly after the API is disabled.
+                        If another program (such as another browser's native messaging component) is already using the same address, it must be stopped first.
                     </p>
                     <div class="margin-above flex-row-nowrap">
                         <button type="button" id="test-yomitan-api-button">Test</button>
@@ -1647,10 +1647,10 @@
                     MeCab may provide more accurate parsing results than OwOtan's internal parser.
                 </p>
                 <p>
-                    In this version, MeCab runs inside OwOtan, with a MeCab dictionary downloaded here.
-                    These are the dictionaries that the <a href="https://github.com/yomidevs/yomitan-mecab-installer/blob/master/README.md" target="_blank" rel="noopener noreferrer">Yomitan MeCab installer</a> offers.
-                    unidic-mecab-translate is usually more accurate, but it takes 200 MB once downloaded, which may be too much for a phone.
-                    ipadic takes 53 MB.
+                    OwOtan runs MeCab directly without requiring an external installation; just download a MeCab dictionary below.
+                    These are the same dictionaries offered by the <a href="https://github.com/yomidevs/yomitan-mecab-installer/blob/master/README.md" target="_blank" rel="noopener noreferrer">Yomitan MeCab installer</a>.
+                    unidic-mecab-translate is usually more accurate, but uses 200 MB of storage once imported, which may be too large for mobile devices.
+                    ipadic uses 53 MB.
                 </p>
                 <div id="mecab-dictionary-list"></div>
                 <div class="margin-above mecab-dictionary-buttons">
@@ -1756,7 +1756,7 @@
                 OwOtan supports automatic flashcard creation for <a href="https://apps.ankiweb.net/" target="_blank" rel="noopener noreferrer">Anki</a>,
                 a free application designed to assist in remembering information.
                 This feature requires installation of the <a href="https://foosoft.net/projects/anki-connect/" target="_blank" rel="noopener noreferrer">AnkiConnect</a> plugin.
-                <span data-show-for-os="ios">On iPhone and iPad, OwOtan can add notes through AnkiMobile or the sync server that it syncs with instead.</span>
+                <span data-show-for-os="ios">On iPhone and iPad, OwOtan can add notes through AnkiMobile or your Anki sync server instead.</span>
                 <br>
                 See the <a href="https://yomitan.wiki/anki/" target="_blank" rel="noopener noreferrer">Yomitan wiki</a> for a setup guide.
             </p>
@@ -1805,8 +1805,8 @@
             <div class="settings-item-left">
                 <div class="settings-item-label">Connection</div>
                 <div class="settings-item-description">
-                    AnkiMobile adds notes without AnkiConnect, but Safari asks before opening it for each note.
-                    Once OwOtan is logged in to your sync server, it adds notes there instead.
+                    AnkiMobile can add notes without AnkiConnect, though Safari will prompt for confirmation before opening it for each note.
+                    Once logged in to your sync server, OwOtan adds notes directly to the server instead.
                     <a tabindex="0" class="more-toggle more-only" data-parent-distance="4">More&hellip;</a>
                 </div>
             </div>
@@ -1819,18 +1819,17 @@
         </div>
             <div class="settings-item-children more" hidden>
                 <p>
-                    AnkiMobile adds each note without showing it, then opens the page again.
-                    It cannot tell OwOtan which notes it already has, so OwOtan can keep a copy of the collection from your sync server for that.
-                    It cannot change notes or suspend cards either.
+                    AnkiMobile adds each note silently and then returns to the webpage.
+                    Because AnkiMobile cannot report which notes already exist in your collection, OwOtan can maintain a local copy from your sync server for duplicate checking.
+                    AnkiMobile also cannot overwrite existing notes or suspend new cards.
                 </p>
                 <p>
-                    When OwOtan is logged in to your sync server below, it adds notes straight to your collection on the server, without opening AnkiMobile.
-                    AnkiMobile gets them the next time it syncs.
-                    Notes of cloze note types or of note types with more than one card type still open AnkiMobile, and so do notes added while the sync server cannot be reached.
+                    When logged in to your sync server below, OwOtan adds notes directly to your collection on the server without opening AnkiMobile, and AnkiMobile downloads them on its next sync.
+                    Cloze note types, note types with multiple card types, and notes added while the sync server is unreachable will still open AnkiMobile.
                 </p>
                 <p>
-                    With the login, OwOtan also adds images and audio to the sync server as media files, as Anki does.
-                    Otherwise audio is only added to fields that have nothing else in them, and images next to other content are kept in the note rather than as media files.
+                    When logged in, OwOtan also uploads images and audio to the sync server as media files, just as Anki does.
+                    Without a sync server login, audio can only be added to otherwise empty fields, and images that appear alongside other content are embedded directly in the note rather than stored as media files.
                 </p>
                 <p>
                     <a tabindex="0" class="more-toggle" data-parent-distance="3">Less&hellip;</a>
@@ -1840,7 +1839,7 @@
         <div class="settings-item" data-show-for-anki-connection="ankimobile"><div class="settings-item-inner settings-item-inner-wrappable">
             <div class="settings-item-left">
                 <div class="settings-item-label">Decks and note types</div>
-                <div class="settings-item-description" id="anki-mobile-info-description">AnkiMobile gives them to the OwOtan app. Come back to Safari once the app has them.</div>
+                <div class="settings-item-description" id="anki-mobile-info-description">Loads decks and note types from AnkiMobile through the OwOtan app. Return to Safari once the app has saved them.</div>
             </div>
             <div class="settings-item-right">
                 <button type="button" class="low-emphasis" id="anki-mobile-info-button">Load from AnkiMobile</button>
@@ -1851,7 +1850,7 @@
                 <div class="settings-item-left">
                     <div class="settings-item-label">Sync server collection</div>
                     <div class="settings-item-description">
-                        OwOtan can read your collection from a sync server to show which notes you have and to list the decks and note types, and add notes to it.
+                        OwOtan can read your collection from a sync server to check for existing notes, list your decks and note types, and add new notes directly.
                         <a tabindex="0" class="more-toggle more-only" data-parent-distance="4">More&hellip;</a>
                     </div>
                     <div class="settings-item-description" id="anki-sync-status">Not logged in</div>
@@ -1863,15 +1862,14 @@
             </div>
             <div class="settings-item-children more" hidden>
                 <p>
-                    OwOtan reads the collection the way Anki syncs it, then stops before anything is changed.
-                    It keeps the first field of each note and the deck of each card, and checks for changes every few minutes while you look up words.
-                    To add a note, OwOtan syncs it to the server just as Anki would.
-                    Before keeping it, the server checks that the rest of the collection matches OwOtan's copy.
-                    Reading the collection or adding a note stops a sync that AnkiMobile is doing at the same moment, which AnkiMobile can then do again.
+                    OwOtan reads your collection using Anki's sync protocol and aborts before making any changes.
+                    It stores only the first field of each note and the deck of each card, and checks for updates every few minutes when you look up words.
+                    To add a note, OwOtan syncs it to the server just as Anki does, and the server verifies that the collection counts match OwOtan's local copy before accepting it.
+                    Note that reading the collection or adding a note will interrupt any sync currently in progress in AnkiMobile, which can then be retried.
                 </p>
                 <p>
-                    Notes that AnkiMobile adds count as duplicates right away, and OwOtan finds them in the copy once AnkiMobile has synced.
-                    Your password is only used to log in.
+                    Notes that OwOtan adds via AnkiMobile count as duplicates immediately and appear in OwOtan's copy once AnkiMobile syncs.
+                    Your password is only used to log in and is not stored.
                 </p>
                 <p>
                     <a tabindex="0" class="more-toggle" data-parent-distance="3">Less&hellip;</a>
@@ -1881,7 +1879,7 @@
         <div class="settings-item" data-show-for-anki-connection="ankimobile"><div class="settings-item-inner settings-item-inner-wrappable">
             <div class="settings-item-left">
                 <div class="settings-item-label">Sync server</div>
-                <div class="settings-item-description">The URL of the sync server that AnkiMobile syncs with, as set in AnkiMobile.</div>
+                <div class="settings-item-description">URL of the sync server configured in AnkiMobile.</div>
             </div>
             <div class="settings-item-right">
                 <input type="text" inputmode="url" placeholder="https://example.com/" spellcheck="false" autocomplete="off" autocapitalize="off" data-setting="anki.syncServer" id="anki-sync-server-input">
@@ -1890,7 +1888,7 @@
         <div class="settings-item" data-show-for-anki-connection="ankimobile" id="anki-sync-login"><div class="settings-item-inner settings-item-inner-wrappable">
             <div class="settings-item-left">
                 <div class="settings-item-label">Log in</div>
-                <div class="settings-item-description">With your username and password on the sync server.</div>
+                <div class="settings-item-description">Log in with your sync server username and password.</div>
             </div>
             <div class="settings-item-right anki-sync-login">
                 <form class="anki-sync-login-form" id="anki-sync-login-form">
