@@ -1756,7 +1756,7 @@
                 OwOtan supports automatic flashcard creation for <a href="https://apps.ankiweb.net/" target="_blank" rel="noopener noreferrer">Anki</a>,
                 a free application designed to assist in remembering information.
                 This feature requires installation of the <a href="https://foosoft.net/projects/anki-connect/" target="_blank" rel="noopener noreferrer">AnkiConnect</a> plugin.
-                <span data-show-for-os="ios">On iPhone and iPad, OwOtan can add notes through AnkiMobile instead.</span>
+                <span data-show-for-os="ios">On iPhone and iPad, OwOtan can add notes through AnkiMobile or the sync server that it syncs with instead.</span>
                 <br>
                 See the <a href="https://yomitan.wiki/anki/" target="_blank" rel="noopener noreferrer">Yomitan wiki</a> for a setup guide.
             </p>
@@ -1806,13 +1806,14 @@
                 <div class="settings-item-label">Connection</div>
                 <div class="settings-item-description">
                     AnkiMobile adds notes without AnkiConnect, but Safari asks before opening it for each note.
+                    Once OwOtan is logged in to your sync server, it adds notes there instead.
                     <a tabindex="0" class="more-toggle more-only" data-parent-distance="4">More&hellip;</a>
                 </div>
             </div>
             <div class="settings-item-right">
                 <select data-setting="anki.connection">
                     <option value="ankiconnect">AnkiConnect</option>
-                    <option value="ankimobile">AnkiMobile</option>
+                    <option value="ankimobile">AnkiMobile/Sync server</option>
                 </select>
             </div>
         </div>
@@ -1821,7 +1822,14 @@
                     AnkiMobile adds each note without showing it, then opens the page again.
                     It cannot tell OwOtan which notes it already has, so OwOtan can keep a copy of the collection from your sync server for that.
                     It cannot change notes or suspend cards either.
-                    Once OwOtan is logged in to your sync server below, it adds images and audio there as media files, as Anki does, and AnkiMobile gets them when it syncs.
+                </p>
+                <p>
+                    When OwOtan is logged in to your sync server below, it adds notes straight to your collection on the server, without opening AnkiMobile.
+                    AnkiMobile gets them the next time it syncs.
+                    Notes of cloze note types or of note types with more than one card type still open AnkiMobile, and so do notes added while the sync server cannot be reached.
+                </p>
+                <p>
+                    With the login, OwOtan also adds images and audio to the sync server as media files, as Anki does.
                     Otherwise audio is only added to fields that have nothing else in them, and images next to other content are kept in the note rather than as media files.
                 </p>
                 <p>
@@ -1843,7 +1851,7 @@
                 <div class="settings-item-left">
                     <div class="settings-item-label">Sync server collection</div>
                     <div class="settings-item-description">
-                        OwOtan can read your collection from a sync server to show which notes you have, and to list the decks and note types.
+                        OwOtan can read your collection from a sync server to show which notes you have and to list the decks and note types, and add notes to it.
                         <a tabindex="0" class="more-toggle more-only" data-parent-distance="4">More&hellip;</a>
                     </div>
                     <div class="settings-item-description" id="anki-sync-status">Not logged in</div>
@@ -1857,7 +1865,9 @@
                 <p>
                     OwOtan reads the collection the way Anki syncs it, then stops before anything is changed.
                     It keeps the first field of each note and the deck of each card, and checks for changes every few minutes while you look up words.
-                    Reading the collection stops a sync that AnkiMobile is doing at the same moment, which AnkiMobile can then do again.
+                    To add a note, OwOtan syncs it to the server just as Anki would.
+                    Before keeping it, the server checks that the rest of the collection matches OwOtan's copy.
+                    Reading the collection or adding a note stops a sync that AnkiMobile is doing at the same moment, which AnkiMobile can then do again.
                 </p>
                 <p>
                     Notes that AnkiMobile adds count as duplicates right away, and OwOtan finds them in the copy once AnkiMobile has synced.

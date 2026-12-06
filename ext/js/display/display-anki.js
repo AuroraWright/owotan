@@ -948,7 +948,7 @@ export class DisplayAnki {
      */
     async _addNewAnkiNote(note, allErrors, button, dictionaryEntryIndex) {
         if (this._ankiConnection === 'ankimobile') {
-            await this._addAnkiMobileNote(note, allErrors, button);
+            await this._addAnkiMobileNote(note, allErrors, button, dictionaryEntryIndex);
             return;
         }
         let noteId = null;
@@ -990,16 +990,23 @@ export class DisplayAnki {
     }
 
     /**
-     * AnkiMobile adds the note once the user allows Safari to open it, then opens the page again if it can
-     * (Backend), which Safari brings back without reloading it.
+     * The note is added to the sync server that AnkiMobile syncs with if it can be. Otherwise AnkiMobile adds it
+     * once the user allows Safari to open it, then opens the page again if it can (Backend), which Safari brings
+     * back without reloading it.
      * @param {import('anki').Note} note
      * @param {Error[]} allErrors
      * @param {HTMLButtonElement} button
+     * @param {number} dictionaryEntryIndex
      */
-    async _addAnkiMobileNote(note, allErrors, button) {
+    async _addAnkiMobileNote(note, allErrors, button, dictionaryEntryIndex) {
         const {api} = this._display.application;
         try {
-            const token = await api.addAnkiMobileNote(note);
+            const {noteId, token} = await api.addAnkiMobileNote(note);
+            if (noteId !== null) {
+                this._updateSaveButtonForDuplicateBehavior(button, [noteId]);
+                this._updateViewNoteButton(dictionaryEntryIndex, this._getCardFormatIndex(button), [noteId]);
+                return;
+            }
             // AnkiMobile cannot open extension pages again, and Safari neither hides nor suspends them while it is
             // open, so whether it added the note is not known. It shows its own error if it did not.
             if (token === null) {

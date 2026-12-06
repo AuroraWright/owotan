@@ -65,8 +65,10 @@ export class AnkiSyncError extends Error {
 }
 
 /**
- * A client of the protocol that Anki syncs collections with (rslib/src/sync in Anki's source). It only reads a collection: a sync it starts is always aborted, which drops what the
- * server would have changed. It can add files to the collection's media, which Anki's clients download when they sync.
+ * A client of the protocol that Anki syncs collections with (rslib/src/sync in Anki's source). The server keeps nothing
+ * of a sync until it finishes, which only happens once the server checked that its counts of the collection's objects
+ * are those that the client expects. It can add files to the collection's media, which Anki's clients download when
+ * they sync.
  */
 export class AnkiSyncClient {
     /**
@@ -134,10 +136,12 @@ export class AnkiSyncClient {
     /**
      * Starts a sync, which aborts any other sync of the collection that is running.
      * @param {number} minUsn Objects changed in the syncs from this one on are sent.
+     * @param {boolean} [localIsNewer] Whether the client's collection is newer, which makes the server take the
+     *   collection's config from the client (`applyChanges`) instead of sending its own.
      * @returns {Promise<import('anki-sync').Graves>} The objects deleted since.
      */
-    async start(minUsn) {
-        const result = await this._request('start', {minUsn, lnewer: false});
+    async start(minUsn, localIsNewer = false) {
+        const result = await this._request('start', {minUsn, lnewer: localIsNewer});
         if (!isObjectNotArray(result)) {
             throw new AnkiSyncError('The sync server sent deleted objects that cannot be read', 200);
         }
@@ -149,11 +153,17 @@ export class AnkiSyncClient {
     }
 
     /**
-     * Sends no changes, and gets the server's changed note types and decks.
+     * Sends the changes that are not sent in chunks, and gets the server's: changed note types, decks and deck
+     * presets, and the collection's config if the client's collection is not newer.
+     * @param {import('anki-sync').UnchunkedChanges} [changes]
      * @returns {Promise<import('anki-sync').Changes>}
      */
-    async applyChanges() {
-        const result = await this._request('applyChanges', {changes: {models: [], decks: [[], []], tags: []}});
+    async applyChanges({tags = [], config, creationStamp} = {}) {
+        /** @type {{models: [], decks: [[], []], tags: string[], conf?: Record<string, unknown>, crt?: number}} */
+        const sentChanges = {models: [], decks: [[], []], tags};
+        if (typeof config !== 'undefined') { sentChanges.conf = config; }
+        if (typeof creationStamp !== 'undefined') { sentChanges.crt = creationStamp; }
+        const result = await this._request('applyChanges', {changes: sentChanges});
         if (!isObjectNotArray(result)) {
             throw new AnkiSyncError('The sync server sent changes that cannot be read', 200);
         }
@@ -170,7 +180,21 @@ export class AnkiSyncClient {
                     }
                 }
                 fields.sort((a, b) => a.ord - b.ord);
-                notetypes.push({id: model.id, name: model.name, fieldNames: fields.map(({name}) => name)});
+                /** @type {unknown[]} */
+                const templates = Array.isArray(model.tmpls) ? model.tmpls : [];
+                /** @type {unknown} */
+                const firstTemplate = templates[0];
+                // A template's deck override is its did, which is null or 0 without one
+                /** @type {unknown} */
+                const deckOverrideId = isObjectNotArray(firstTemplate) ? firstTemplate.did : null;
+                notetypes.push({
+                    id: model.id,
+                    name: model.name,
+                    fieldNames: fields.map(({name}) => name),
+                    cloze: model.type === 1,
+                    templateCount: templates.length,
+                    deckOverrideId: typeof deckOverrideId === 'number' && deckOverrideId > 0 ? deckOverrideId : null,
+                });
             }
         }
         /** @type {import('anki-sync').Deck[]} */
@@ -180,10 +204,28 @@ export class AnkiSyncClient {
         if (Array.isArray(deckList)) {
             for (const deck of deckList) {
                 if (!isObjectNotArray(deck) || typeof deck.id !== 'number' || typeof deck.name !== 'string') { continue; }
-                decks.push({id: deck.id, name: deck.name, filtered: deck.dyn === 1 || deck.dyn === true});
+                const filtered = deck.dyn === 1 || deck.dyn === true;
+                decks.push({id: deck.id, name: deck.name, filtered, presetId: !filtered && typeof deck.conf === 'number' ? deck.conf : null});
             }
         }
-        return {notetypes, decks};
+        /** @type {import('anki-sync').DeckPreset[]} */
+        const deckPresets = [];
+        /** @type {unknown} */
+        const deckPresetList = Array.isArray(result.decks) ? result.decks[1] : null;
+        if (Array.isArray(deckPresetList)) {
+            for (const deckPreset of deckPresetList) {
+                if (!isObjectNotArray(deckPreset) || typeof deckPreset.id !== 'number') { continue; }
+                // new.order is 0 for random and 1 for the order cards were added in, which is the default
+                deckPresets.push({id: deckPreset.id, randomOrder: isObjectNotArray(deckPreset.new) && deckPreset.new.order === 0});
+            }
+        }
+        return {
+            notetypes,
+            decks,
+            deckPresets,
+            config: isObjectNotArray(result.conf) ? result.conf : null,
+            creationStamp: typeof result.crt === 'number' ? result.crt : null,
+        };
     }
 
     /**
@@ -219,6 +261,51 @@ export class AnkiSyncClient {
         }
         const reviewCount = Array.isArray(result.revlog) ? result.revlog.length : 0;
         return {done: result.done === true, notes, cards, reviewCount};
+    }
+
+    /**
+     * Sends the client's changed notes and cards, which the server keeps if the sync finishes.
+     * @param {import('anki-sync').NoteRow[]} notes
+     * @param {import('anki-sync').CardRow[]} cards
+     */
+    async applyChunk(notes, cards) {
+        await this._request('applyChunk', {chunk: {done: true, notes, cards}});
+    }
+
+    /**
+     * Compares the server's counts of the collection's objects with those that the client expects, which is how a sync
+     * makes sure that it did not lose or overwrite any. The server drops the sync if they differ.
+     * @param {import('anki-sync').SanityCheckCounts} counts
+     * @returns {Promise<?import('anki-sync').SanityCheckCounts>} Null if the counts are the same, or the server's.
+     */
+    async sanityCheck({cards, notes, reviews, notetypes, decks, deckPresets}) {
+        // [due counts, cards, notes, revlog, graves, models, decks, deck config]; the server compares neither due
+        // counts nor graves
+        const result = await this._request('sanityCheck2', {client: [[0, 0, 0], cards, notes, reviews, 0, notetypes, decks, deckPresets]});
+        if (!isObjectNotArray(result) || (result.status !== 'ok' && result.status !== 'bad')) {
+            throw new AnkiSyncError('The sync server sent a check that cannot be read', 200);
+        }
+        if (result.status === 'ok') { return null; }
+        /** @type {unknown} */
+        const server = result.s;
+        if (!Array.isArray(server)) {
+            return {cards: Number.NaN, notes: Number.NaN, reviews: Number.NaN, notetypes: Number.NaN, decks: Number.NaN, deckPresets: Number.NaN};
+        }
+        return {
+            cards: Number(server[1]),
+            notes: Number(server[2]),
+            reviews: Number(server[3]),
+            notetypes: Number(server[5]),
+            decks: Number(server[6]),
+            deckPresets: Number(server[7]),
+        };
+    }
+
+    /**
+     * Ends the sync and keeps what it changed.
+     */
+    async finish() {
+        await this._request('finish', {});
     }
 
     /**

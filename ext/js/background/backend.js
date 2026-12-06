@@ -1045,6 +1045,13 @@ export class Backend {
     /** @type {import('api').ApiHandler<'addAnkiMobileNote'>} */
     async _onApiAddAnkiMobileNote({note}, sender) {
         if (!this._ankiEnabled) { throw new Error('Anki is not enabled'); }
+        // AnkiMobile need not be opened if the note can be added to the sync server that it syncs with
+        const copy = this._getAnkiCollectionCopy();
+        if (await copy.canAddNote(note.modelName)) {
+            const noteId = await copy.addNote(this._ankiMobile.getSyncServerNote(note), this._ankiAllowDuplicates);
+            if (noteId !== null) { return {noteId, token: null}; }
+        }
+
         const tab = sender.tab;
         if (typeof tab === 'undefined' || typeof tab.id !== 'number') { throw new Error('AnkiMobile can only be opened from a tab'); }
 
@@ -1079,7 +1086,7 @@ export class Backend {
             }).catch((e) => log.error(e));
         }
         await this._openUrlInTab(tab.id, ankiMobileUrl);
-        return token;
+        return {noteId: null, token};
     }
 
     /** @type {import('api').ApiHandler<'waitForAnkiMobileNote'>} */

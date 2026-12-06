@@ -120,15 +120,21 @@ Along the way it also fixes some performance and layout problems.
   - On macOS, the clipboard is read through the app extension.
   - On macOS, the Yomitan API is served by the OwOtan app.
 
-## Anki through AnkiMobile
+## Anki through AnkiMobile or a sync server
 
 - **New connection setting.** Safari on iOS can't reach AnkiConnect, so notes can be added by opening AnkiMobile's
   `addnote` link, which returns to the page. AnkiConnect remains the default.
 - **Decks and note types.** AnkiMobile passes its decks and note types to the OwOtan app, which gives them to the
   extension.
-- **Duplicate checks.** OwOtan can keep a read-only copy of the collection from the sync server that AnkiMobile uses.
-  It syncs as Anki does but always aborts, so nothing on the server changes.
+- **Duplicate checks.** OwOtan can keep a copy of the collection from the sync server that AnkiMobile uses.
+  It reads the collection with a sync that it aborts, so nothing on the server changes.
   Duplicates are then checked by Anki's rules.
+- **Adding notes on the sync server.** With a sync server login, notes are added to the collection there without
+  opening AnkiMobile, which gets them when it syncs. OwOtan sends the note and its card in a sync, as Anki does after
+  adding a note, and the server only keeps them if its counts of the collection's objects match the copy's plus the
+  note. A second sync advances the position for the next new card in the collection's config. This covers note types
+  that have one card type and aren't cloze types; other notes, and notes added while the server can't be reached,
+  still go through AnkiMobile.
 - **Media.** With a sync server login, images and audio are uploaded through a media sync, the way Anki does it.
   Without one, they're sent in the note as data URLs.
 

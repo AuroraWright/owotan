@@ -73,7 +73,12 @@ export class AnkiSyncController {
         this._updateButton.addEventListener('click', this._onUpdateButtonClick.bind(this), false);
         this._logoutButton.addEventListener('click', this._onLogoutButtonClick.bind(this), false);
 
-        await this._updateStatus();
+        const status = await this._updateStatus();
+        // The copy has to be read again after an update of OwOtan that changed what it keeps, before it gives the
+        // decks and note types
+        if (status !== null && status.updatedAt === null) {
+            void this._run(() => this._update());
+        }
     }
 
     // Private
@@ -159,7 +164,9 @@ export class AnkiSyncController {
         }
     }
 
-    /** */
+    /**
+     * @returns {Promise<?import('anki-sync').Status>} Null if no login is kept, or if the status cannot be read.
+     */
     async _updateStatus() {
         /** @type {?import('anki-sync').Status} */
         let status = null;
@@ -167,7 +174,7 @@ export class AnkiSyncController {
             status = await this._getCopy().getStatus();
         } catch (e) {
             this._setStatus(toError(e).message, true);
-            return;
+            return null;
         }
         const loggedIn = status !== null;
         /** @type {HTMLElement} */ (this._loginContainer).hidden = loggedIn;
@@ -177,7 +184,7 @@ export class AnkiSyncController {
         /** @type {HTMLInputElement} */ (this._serverInput).disabled = loggedIn;
         if (status === null) {
             this._setStatus('Not logged in', false);
-            return;
+            return null;
         }
         const {serverUrl, username, updatedAt, noteCount} = status;
         const server = new URL(getEndpoint(serverUrl)).host;
@@ -185,6 +192,7 @@ export class AnkiSyncController {
             'The collection has not been read yet.' :
             `${noteCount} ${noteCount === 1 ? 'note' : 'notes'}, up to date at ${new Date(updatedAt).toLocaleString()}.`;
         this._setStatus(`Logged in to ${server} as ${username}. ${copyStatus}`, false);
+        return status;
     }
 
     /**

@@ -15,10 +15,23 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import {AnkiSyncClient, MAX_MEDIA_FILES_PER_UPLOAD} from '../comm/anki-sync-client.js';
+import {AnkiSyncClient, AnkiSyncError, MAX_MEDIA_FILES_PER_UPLOAD} from '../comm/anki-sync-client.js';
+import {log} from '../core/log.js';
 
 const DATABASE_NAME = 'anki-collection-copy';
-const DATABASE_VERSION = 1;
+const DATABASE_VERSION = 2;
+
+/**
+ * Anki's Default deck and preset, which cannot be deleted.
+ */
+const DEFAULT_DECK_ID = 1;
+
+const DEFAULT_DECK_PRESET_ID = 1;
+
+/**
+ * Anki's base-91 alphabet for the guids of notes (anki_base91 in rslib/src/notes/mod.rs).
+ */
+const GUID_ALPHABET = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$%&()*+,-./:;<=>?@[]^_`{|}~';
 
 /**
  * The background page and the settings page both update the copy, one at a time.
@@ -53,8 +66,9 @@ const HTML_ENTITIES = new Map([
 
 /**
  * A copy of what Yomitan needs from an Anki collection on a sync server: the note types,
- * the decks, the first field of each note and the deck of each card. Updating it reads the collection the way
- * Anki syncs it, then aborts the sync, so nothing in the collection changes.
+ * the decks, the first field of each note and the deck of each card, and the counts that a sync compares. Updating it
+ * reads the collection the way Anki syncs it, then aborts the sync, so nothing in the collection changes. Notes are
+ * added with a sync that Anki's own clients would make after adding them (addNote).
  */
 export class AnkiCollectionCopy {
     /**
@@ -126,33 +140,82 @@ export class AnkiCollectionCopy {
             });
 
             const client = new AnkiSyncClient(login.endpoint, login.hostKey, this._platform);
-            const meta = await client.meta();
-            await this._keepEndpoint(login, client);
-            if (!meta.cont) {
-                throw new Error(meta.msg.length > 0 ? meta.msg : 'The sync server does not allow syncing');
-            }
-
-            // A full sync replaces the collection without telling what it deleted, and keeps the objects' usns
-            const full = sync === null || sync.scm !== meta.scm || meta.usn < sync.usn;
-            if (!full && meta.usn === sync.usn) {
+            const meta = await this._getMeta(client, login);
+            if (sync !== null && !needsFullFetch(sync, meta) && meta.usn === sync.usn) {
                 await this._write(['state'], (transaction) => {
                     transaction.objectStore('state').put({name: 'sync', value: {...sync, updatedAt: now}});
                 });
                 await this._prunePendingNotes(meta.mod);
                 return true;
             }
-            if (full) {
-                await this._clear(false);
-            }
-            await this._fetchChanges(client, full ? 0 : sync.usn, onProgress);
-            /** @type {import('anki-sync').SyncState} */
-            const newSync = {usn: meta.usn, scm: meta.scm, updatedAt: now};
-            await this._write(['state'], (transaction) => {
-                transaction.objectStore('state').put({name: 'sync', value: newSync});
-            });
+            await this._fetch(client, meta, sync, onProgress);
             await this._prunePendingNotes(meta.mod);
             return true;
         }) ?? false;
+    }
+
+    /**
+     * Whether `addNote` can add a note of the note type, as far as the copy tells before syncing.
+     * @param {string} modelName
+     * @returns {Promise<boolean>} False if no login is kept.
+     */
+    async canAddNote(modelName) {
+        const {login, sync} = await this._getState();
+        if (login === null) { return false; }
+        const notetype = sync !== null ? await this._findNotetype(modelName) : null;
+        // A note type that the copy does not have yet is looked for again after the sync gets the server's changes
+        return notetype === null || canAddNotesOfType(notetype);
+    }
+
+    /**
+     * Adds a note to the collection on the sync server, from which Anki's clients get it when they sync. It is
+     * added with the sync that Anki would make after adding the note: the sync gets the server's changes first, so
+     * that the note's type, deck and ids are checked against the collection as it is, and the server only keeps the
+     * note if the counts of the collection's objects are then those of the copy plus the note and its card. If they
+     * are not, the copy is fetched again and the note sent once more. A second sync then advances the position that
+     * Anki gives the next new card (`_advanceNewCardPosition`).
+     * @param {import('anki').Note} note
+     * @param {boolean} allowDuplicate Whether a note that another note duplicates is added, as AnkiConnect decides.
+     * @returns {Promise<?import('anki').NoteId>} The note's id, or null if it cannot be added this way: no login is
+     *   kept, its note type makes other cards than one from its only template, or the sync server cannot be reached.
+     * @throws {Error} If the note cannot be added, as when its deck does not exist, and if the sync fails once
+     *   something was sent.
+     */
+    async addNote(note, allowDuplicate) {
+        return await this._withLock(false, async () => {
+            const {login} = await this._getState();
+            if (login === null) { return null; }
+            const client = new AnkiSyncClient(login.endpoint, login.hostKey, this._platform);
+            for (let attempt = 1; ; ++attempt) {
+                /** @type {import('anki-sync').Meta} */
+                let meta;
+                try {
+                    meta = await this._getMeta(client, login);
+                } catch (e) {
+                    // Nothing was sent, so it can be added another way
+                    if (e instanceof AnkiSyncError && e.status === 0) {
+                        log.warn(e);
+                        return null;
+                    }
+                    throw e;
+                }
+                let {sync} = await this._getState();
+                if (sync === null || needsFullFetch(sync, meta)) {
+                    sync = await this._fetch(client, meta, null, void 0);
+                    // Another device may have synced in the meantime
+                    meta = await this._getMeta(client, login);
+                    if (needsFullFetch(sync, meta)) {
+                        throw new Error('The collection on the sync server changed, try again');
+                    }
+                }
+                const result = await this._addNoteInSync(client, login, meta, sync, note, allowDuplicate);
+                if (result !== false) { return result; }
+                // The first attempt after the collection was read whole only counts its reviews
+                if (attempt >= 3) {
+                    throw new Error('The sync server did not add the note, since its collection is not the same as the copy');
+                }
+            }
+        });
     }
 
     /**
@@ -284,52 +347,327 @@ export class AnkiCollectionCopy {
 
     /**
      * @param {AnkiSyncClient} client
-     * @param {number} minUsn
-     * @param {((progress: import('anki-sync').UpdateProgress) => void)|undefined} onProgress
+     * @param {import('anki-sync').Login} login
+     * @returns {Promise<import('anki-sync').Meta>}
+     * @throws {Error} If the server does not allow syncing.
      */
-    async _fetchChanges(client, minUsn, onProgress) {
+    async _getMeta(client, login) {
+        const meta = await client.meta();
+        await this._keepEndpoint(login, client);
+        if (!meta.cont) {
+            throw new Error(meta.msg.length > 0 ? meta.msg : 'The sync server does not allow syncing');
+        }
+        return meta;
+    }
+
+    /**
+     * Makes the copy the same as the collection with a sync that is aborted, which changes nothing.
+     * @param {AnkiSyncClient} client
+     * @param {import('anki-sync').Meta} meta
+     * @param {?import('anki-sync').SyncState} sync The state of the copy, or null to fetch the whole collection.
+     * @param {((progress: import('anki-sync').UpdateProgress) => void)|undefined} onProgress
+     * @returns {Promise<import('anki-sync').SyncState>}
+     */
+    async _fetch(client, meta, sync, onProgress) {
         try {
-            const graves = await client.start(minUsn);
-            const {notetypes, decks} = await client.applyChanges();
-            await this._write(['notes', 'cards', 'decks', 'notetypes'], (transaction) => {
-                const noteStore = transaction.objectStore('notes');
-                const cardStore = transaction.objectStore('cards');
-                const deckStore = transaction.objectStore('decks');
-                const notetypeStore = transaction.objectStore('notetypes');
-                for (const id of graves.notes) { noteStore.delete(id); }
-                for (const id of graves.cards) { cardStore.delete(id); }
-                for (const id of graves.decks) { deckStore.delete(id); }
-                for (const notetype of notetypes) { notetypeStore.put(notetype); }
-                for (const deck of decks) { deckStore.put(deck); }
+            return (await this._pull(client, meta, sync !== null && !needsFullFetch(sync, meta) ? sync : null, false, {}, onProgress)).sync;
+        } finally {
+            await abortSync(client);
+        }
+    }
+
+    /**
+     * Sends the note and its card in a sync that got the server's changes, and finishes the sync if the server's
+     * counts are those that the copy expects.
+     * @param {AnkiSyncClient} client
+     * @param {import('anki-sync').Login} login
+     * @param {import('anki-sync').Meta} meta
+     * @param {import('anki-sync').SyncState} sync
+     * @param {import('anki').Note} note
+     * @param {boolean} allowDuplicate
+     * @returns {Promise<?import('anki').NoteId|false>} The note's id, null if its note type does not allow it, or
+     *   false if the counts differed, after which the copy is fetched again.
+     */
+    async _addNoteInSync(client, login, meta, sync, note, allowDuplicate) {
+        const knownNotetype = await this._findNotetype(note.modelName);
+        if (knownNotetype !== null && !canAddNotesOfType(knownNotetype)) { return null; }
+        let finished = false;
+        try {
+            const {sync: pulledSync, config, creationStamp} = await this._pull(client, meta, sync, false, {tags: note.tags}, void 0);
+
+            // The note type and the deck are looked for as the server has them now
+            const notetype = await this._findNotetype(note.modelName);
+            if (notetype === null) { throw new Error(`The note type ${note.modelName} was not found`); }
+            if (!canAddNotesOfType(notetype)) { return null; }
+            const deck = await this._findDeck(note.deckName);
+            if (deck === null) { throw new Error(`The deck ${note.deckName} was not found`); }
+            const cardDeck = await this._getDeckForCard(deck, notetype);
+            if (config === null) { throw new Error('The sync server did not send the collection\'s config'); }
+            // Fields that the note type does not have are left out, as AnkiConnect does
+            const fields = notetype.fieldNames.map((name) => (note.fields[name] ?? '').normalize('NFC'));
+            const key = getDuplicateKey(fields[0]);
+            if (key === null) { throw new Error('cannot create note because it is empty'); }
+            if (!allowDuplicate) {
+                const duplicates = await this.findDuplicates([note]);
+                if (duplicates !== null && duplicates[0] !== null) { throw new Error('cannot create note because it is a duplicate'); }
+            }
+
+            const counts = await this._getCounts(pulledSync.reviewCount ?? 0);
+            const now = Date.now();
+            // Ids are times in milliseconds, made unique as Anki does
+            const noteId = Math.max(now, (await this._getLastKey('notes')) + 1);
+            const cardId = Math.max(now, (await this._getLastKey('cards')) + 1);
+            // A new card's due is its position in the queue of new cards, which Anki takes from the config's nextPos,
+            // or picks at random if the card's deck preset says so (due_for_deck in rslib/src/notetype/cardgen.rs)
+            const nextPosition = typeof config.nextPos === 'number' && Number.isInteger(config.nextPos) && config.nextPos >= 0 && config.nextPos <= 0xffffffff ? config.nextPos : 0;
+            const position = (await this._getDeckPreset(cardDeck.presetId)).randomOrder ? getRandomPosition(nextPosition) : nextPosition;
+            const modified = Math.floor(now / 1000);
+            /** @type {import('anki-sync').NoteRow} */
+            const noteRow = [noteId, createGuid(), notetype.id, modified, meta.usn, note.tags.length > 0 ? ` ${note.tags.join(' ')} ` : '', fields.join('\u001f'), '', '', 0, ''];
+            // A new card of the first template, in the queue of new cards, which the server keeps as it is sent
+            /** @type {import('anki-sync').CardRow} */
+            const cardRow = [cardId, noteId, cardDeck.id, 0, modified, meta.usn, 0, 0, position, 0, 0, 0, 0, 0, 0, 0, 0, ''];
+
+            await client.applyChunk([noteRow], [cardRow]);
+            const expectedCounts = {...counts, cards: counts.cards + 1, notes: counts.notes + 1};
+            const serverCounts = await client.sanityCheck(expectedCounts);
+            if (serverCounts !== null && pulledSync.reviewCount === null && hasOnlyOtherReviewCount(serverCounts, expectedCounts)) {
+                // The server tells how many reviews it has, as it drops the sync, and the note is sent again in the
+                // next sync
+                /** @type {import('anki-sync').SyncState} */
+                const countedSync = {...pulledSync, reviewCount: serverCounts.reviews};
+                await this._write(['state'], (transaction) => {
+                    transaction.objectStore('state').put({name: 'sync', value: countedSync});
+                });
+                return false;
+            }
+            if (serverCounts !== null) {
+                log.warn(new Error(`The sync server's counts ${JSON.stringify(serverCounts)} differ from the copy's ${JSON.stringify(counts)} with one note and card more`));
+                // The server dropped the sync, and the copy is fetched again
+                await this._write(['state'], (transaction) => {
+                    transaction.objectStore('state').delete('sync');
+                });
+                return false;
+            }
+            await client.finish();
+            finished = true;
+
+            // The server's usn increases as the sync finishes, and the note is in the copy already. The server has the
+            // number of reviews that the check sent.
+            /** @type {import('anki-sync').SyncState} */
+            const newSync = {...pulledSync, usn: meta.usn + 1, reviewCount: counts.reviews};
+            await this._write(['notes', 'cards', 'state'], (transaction) => {
+                transaction.objectStore('notes').put({id: noteId, notetypeId: notetype.id, key});
+                transaction.objectStore('cards').put({id: cardId, noteId, deckId: cardDeck.id});
+                transaction.objectStore('state').put({name: 'sync', value: newSync});
             });
 
-            let noteCount = 0;
-            for (;;) {
-                const chunk = await client.chunk();
-                await this._write(['notes', 'cards'], (transaction) => {
-                    const noteStore = transaction.objectStore('notes');
-                    const cardStore = transaction.objectStore('cards');
-                    for (const {id, notetypeId, fields} of chunk.notes) {
-                        /** @type {import('anki-sync').StoredNote} */
-                        const storedNote = {id, notetypeId, key: getDuplicateKey(fields[0] ?? '') ?? ''};
-                        noteStore.put(storedNote);
-                    }
-                    for (const card of chunk.cards) { cardStore.put(card); }
-                });
-                noteCount += chunk.notes.length;
-                if (typeof onProgress === 'function') { onProgress({noteCount}); }
-                // A chunk takes one note, card and review in turn, so one without notes and cards only has reviews
-                // left after it, which are not needed
-                if (chunk.done || (chunk.notes.length === 0 && chunk.cards.length === 0)) { break; }
+            if (creationStamp !== null) {
+                try {
+                    // Anki advances nextPos for a card in a random position too
+                    await this._advanceNewCardPosition(client, login, newSync, config, creationStamp, (nextPosition + 1) % 0x100000000);
+                } catch (e) {
+                    // The note was added, and Anki then gives the next new card a position that its card has too,
+                    // which only changes in which order the two are shown
+                    log.warn(e);
+                }
             }
+            return noteId;
         } finally {
-            // Nothing is kept on the server without finishing the sync, which only Anki itself does
-            try {
-                await client.abort();
-            } catch (e) {
-                // NOP
-            }
+            if (!finished) { await abortSync(client); }
         }
+    }
+
+    /**
+     * Sets the position that Anki gives the next new card, which is in the collection's config, as Anki does when it
+     * adds a note. The config is only sent whole, by a client whose collection is newer, so the one that the server
+     * sent seconds before goes back with that change, as Anki's clients send back theirs (set_all_config in
+     * rslib/src/storage/config). A change that another device made to it in the meantime is lost.
+     * @param {AnkiSyncClient} client
+     * @param {import('anki-sync').Login} login
+     * @param {import('anki-sync').SyncState} sync
+     * @param {Record<string, unknown>} config As the server sent it.
+     * @param {number} creationStamp As the server sent it.
+     * @param {number} nextPosition
+     * @throws {Error}
+     */
+    async _advanceNewCardPosition(client, login, sync, config, creationStamp, nextPosition) {
+        if (sync.reviewCount === null) {
+            throw new Error('The collection\'s reviews were not counted, so the next new card\'s position was not changed');
+        }
+        // Numbers that are not safe integers might not come back as they were
+        if (!hasOnlySafeNumbers(config)) {
+            throw new Error('The collection\'s config has numbers that might change, so the next new card\'s position was not changed');
+        }
+        const meta = await this._getMeta(client, login);
+        if (needsFullFetch(sync, meta)) {
+            throw new Error('The collection changed, so the next new card\'s position was not changed');
+        }
+        let finished = false;
+        try {
+            const {sync: pulledSync} = await this._pull(client, meta, sync, true, {config: {...config, nextPos: nextPosition}, creationStamp}, void 0);
+            const counts = await this._getCounts(pulledSync.reviewCount ?? 0);
+            await client.applyChunk([], []);
+            if ((await client.sanityCheck(counts)) !== null) {
+                await this._write(['state'], (transaction) => {
+                    transaction.objectStore('state').delete('sync');
+                });
+                throw new Error('The sync server\'s counts differ from the copy\'s, so the next new card\'s position was not changed');
+            }
+            await client.finish();
+            finished = true;
+            await this._write(['state'], (transaction) => {
+                transaction.objectStore('state').put({name: 'sync', value: {...pulledSync, usn: meta.usn + 1}});
+            });
+        } finally {
+            if (!finished) { await abortSync(client); }
+        }
+    }
+
+    /**
+     * Starts a sync and gets the server's changes into the copy, which then has the collection as it was at `meta`.
+     * The sync is left for the caller to finish or abort.
+     * @param {AnkiSyncClient} client
+     * @param {import('anki-sync').Meta} meta
+     * @param {?import('anki-sync').SyncState} sync The state of the copy, or null to fetch the whole collection.
+     * @param {boolean} localIsNewer
+     * @param {import('anki-sync').UnchunkedChanges} changes
+     * @param {((progress: import('anki-sync').UpdateProgress) => void)|undefined} onProgress
+     * @returns {Promise<{sync: import('anki-sync').SyncState, config: ?Record<string, unknown>, creationStamp: ?number}>}
+     */
+    async _pull(client, meta, sync, localIsNewer, changes, onProgress) {
+        if (sync === null) {
+            await this._clear(false);
+        }
+        const graves = await client.start(sync !== null ? sync.usn : 0, localIsNewer);
+        const {notetypes, decks, deckPresets, config, creationStamp} = await client.applyChanges(changes);
+        await this._write(['notes', 'cards', 'decks', 'notetypes', 'deckPresets'], (transaction) => {
+            const noteStore = transaction.objectStore('notes');
+            const cardStore = transaction.objectStore('cards');
+            const deckStore = transaction.objectStore('decks');
+            const notetypeStore = transaction.objectStore('notetypes');
+            const deckPresetStore = transaction.objectStore('deckPresets');
+            for (const id of graves.notes) { noteStore.delete(id); }
+            for (const id of graves.cards) { cardStore.delete(id); }
+            for (const id of graves.decks) { deckStore.delete(id); }
+            for (const notetype of notetypes) { notetypeStore.put(notetype); }
+            for (const deck of decks) { deckStore.put(deck); }
+            for (const deckPreset of deckPresets) { deckPresetStore.put(deckPreset); }
+        });
+
+        let noteCount = 0;
+        // Reviews are only counted, and they are never changed or deleted by a sync
+        let reviewCount = sync !== null ? sync.reviewCount : null;
+        for (;;) {
+            const chunk = await client.chunk();
+            await this._write(['notes', 'cards'], (transaction) => {
+                const noteStore = transaction.objectStore('notes');
+                const cardStore = transaction.objectStore('cards');
+                for (const {id, notetypeId, fields} of chunk.notes) {
+                    /** @type {import('anki-sync').StoredNote} */
+                    const storedNote = {id, notetypeId, key: getDuplicateKey(fields[0] ?? '') ?? ''};
+                    noteStore.put(storedNote);
+                }
+                for (const card of chunk.cards) { cardStore.put(card); }
+            });
+            noteCount += chunk.notes.length;
+            if (reviewCount !== null) { reviewCount += chunk.reviewCount; }
+            if (typeof onProgress === 'function') { onProgress({noteCount}); }
+            if (chunk.done) { break; }
+            // A chunk takes one note, card and review in turn, so one without notes and cards only has reviews left
+            // after it, which are only counted, and a collection can have years of them
+            if (reviewCount === null && chunk.notes.length === 0 && chunk.cards.length === 0) { break; }
+        }
+
+        /** @type {import('anki-sync').SyncState} */
+        const newSync = {usn: meta.usn, scm: meta.scm, updatedAt: Date.now(), reviewCount};
+        await this._write(['state'], (transaction) => {
+            transaction.objectStore('state').put({name: 'sync', value: newSync});
+        });
+        return {sync: newSync, config, creationStamp};
+    }
+
+    /**
+     * @param {number} reviewCount
+     * @returns {Promise<import('anki-sync').SanityCheckCounts>} The counts of the collection's objects that the copy
+     *   has.
+     */
+    async _getCounts(reviewCount) {
+        const [cards, notes, notetypes, decks, deckPresets] = /** @type {number[]} */ (await this._read(
+            ['cards', 'notes', 'notetypes', 'decks', 'deckPresets'],
+            (transaction) => ['cards', 'notes', 'notetypes', 'decks', 'deckPresets'].map((name) => transaction.objectStore(name).count()),
+        ));
+        return {cards, notes, reviews: reviewCount, notetypes, decks, deckPresets};
+    }
+
+    /**
+     * @param {string} storeName
+     * @returns {Promise<number>} The highest id in the store, or 0.
+     */
+    async _getLastKey(storeName) {
+        const database = await this._getDatabase();
+        return await new Promise((resolve, reject) => {
+            const request = database.transaction([storeName], 'readonly').objectStore(storeName).openKeyCursor(null, 'prev');
+            request.addEventListener('success', () => {
+                const cursor = request.result;
+                resolve(cursor !== null && typeof cursor.key === 'number' ? cursor.key : 0);
+            });
+            request.addEventListener('error', () => reject(request.error));
+        });
+    }
+
+    /**
+     * Anki finds note types by their names without case.
+     * @param {string} name
+     * @returns {Promise<?import('anki-sync').Notetype>}
+     */
+    async _findNotetype(name) {
+        const [notetypes] = await this._read(['notetypes'], (transaction) => [transaction.objectStore('notetypes').getAll()]);
+        const lowerName = name.toLowerCase();
+        return /** @type {import('anki-sync').Notetype[]} */ (notetypes).find((notetype) => notetype.name.toLowerCase() === lowerName) ?? null;
+    }
+
+    /**
+     * Anki finds decks by their names without case.
+     * @param {string} name
+     * @returns {Promise<?import('anki-sync').Deck>}
+     */
+    async _findDeck(name) {
+        const [decks] = await this._read(['decks'], (transaction) => [transaction.objectStore('decks').getAll()]);
+        const lowerName = name.toLowerCase();
+        return /** @type {import('anki-sync').Deck[]} */ (decks).find((deck) => deck.name.toLowerCase() === lowerName) ?? null;
+    }
+
+    /**
+     * Anki adds a card to its template's deck instead of the note's if the template has one, and to the Default deck
+     * if the deck that it is added to does not exist or is filtered (deck_for_adding in rslib/src/notetype/cardgen.rs).
+     * @param {import('anki-sync').Deck} deck The note's.
+     * @param {import('anki-sync').Notetype} notetype
+     * @returns {Promise<import('anki-sync').Deck>}
+     * @throws {Error} If the Default deck does not exist either.
+     */
+    async _getDeckForCard(deck, notetype) {
+        if (notetype.deckOverrideId === null && !deck.filtered) { return deck; }
+        for (const id of [notetype.deckOverrideId ?? deck.id, DEFAULT_DECK_ID]) {
+            const [cardDeck] = /** @type {(import('anki-sync').Deck|undefined)[]} */ (await this._read(['decks'], (transaction) => [transaction.objectStore('decks').get(id)]));
+            if (typeof cardDeck !== 'undefined' && !cardDeck.filtered) { return cardDeck; }
+        }
+        throw new Error('The Default deck was not found');
+    }
+
+    /**
+     * Anki uses the Default preset, then the defaults, if a deck's preset does not exist (get_deck_config in
+     * rslib/src/deckconfig/mod.rs).
+     * @param {?number} id
+     * @returns {Promise<import('anki-sync').DeckPreset>}
+     */
+    async _getDeckPreset(id) {
+        for (const presetId of [id, DEFAULT_DECK_PRESET_ID]) {
+            if (presetId === null) { continue; }
+            const [deckPreset] = /** @type {(import('anki-sync').DeckPreset|undefined)[]} */ (await this._read(['deckPresets'], (transaction) => [transaction.objectStore('deckPresets').get(presetId)]));
+            if (typeof deckPreset !== 'undefined') { return deckPreset; }
+        }
+        return {id: DEFAULT_DECK_PRESET_ID, randomOrder: false};
     }
 
     /**
@@ -392,8 +730,8 @@ export class AnkiCollectionCopy {
      * @param {boolean} includeLogin
      */
     async _clear(includeLogin) {
-        await this._write(['notes', 'cards', 'decks', 'notetypes', 'state'], (transaction) => {
-            for (const name of ['notes', 'cards', 'decks', 'notetypes']) {
+        await this._write(['notes', 'cards', 'decks', 'notetypes', 'deckPresets', 'state'], (transaction) => {
+            for (const name of ['notes', 'cards', 'decks', 'notetypes', 'deckPresets']) {
                 transaction.objectStore(name).clear();
             }
             const stateStore = transaction.objectStore('state');
@@ -458,13 +796,23 @@ export class AnkiCollectionCopy {
         if (this._databasePromise === null) {
             this._databasePromise = new Promise((resolve, reject) => {
                 const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
-                request.addEventListener('upgradeneeded', () => {
+                request.addEventListener('upgradeneeded', ({oldVersion}) => {
                     const database = request.result;
-                    database.createObjectStore('notes', {keyPath: 'id'}).createIndex('key', 'key');
-                    database.createObjectStore('cards', {keyPath: 'id'}).createIndex('noteId', 'noteId');
-                    database.createObjectStore('decks', {keyPath: 'id'});
-                    database.createObjectStore('notetypes', {keyPath: 'id'});
-                    database.createObjectStore('state', {keyPath: 'name'});
+                    if (oldVersion < 1) {
+                        database.createObjectStore('notes', {keyPath: 'id'}).createIndex('key', 'key');
+                        database.createObjectStore('cards', {keyPath: 'id'}).createIndex('noteId', 'noteId');
+                        database.createObjectStore('decks', {keyPath: 'id'});
+                        database.createObjectStore('notetypes', {keyPath: 'id'});
+                        database.createObjectStore('state', {keyPath: 'name'});
+                    }
+                    if (oldVersion < 2) {
+                        database.createObjectStore('deckPresets', {keyPath: 'id'});
+                        // The copy did not have the counts that adding notes needs, so it is fetched again
+                        const transaction = request.transaction;
+                        if (oldVersion >= 1 && transaction !== null) {
+                            transaction.objectStore('state').delete('sync');
+                        }
+                    }
                 });
                 request.addEventListener('success', () => resolve(request.result));
                 request.addEventListener('error', () => {
@@ -475,6 +823,91 @@ export class AnkiCollectionCopy {
         }
         return this._databasePromise;
     }
+}
+
+/**
+ * A full sync replaces the collection without telling what it deleted, and keeps the objects' usns, so the copy is
+ * fetched again whole after one.
+ * @param {import('anki-sync').SyncState} sync
+ * @param {import('anki-sync').Meta} meta
+ * @returns {boolean}
+ */
+function needsFullFetch(sync, meta) {
+    return sync.scm !== meta.scm || meta.usn < sync.usn;
+}
+
+/**
+ * @param {import('anki-sync').SanityCheckCounts} serverCounts
+ * @param {import('anki-sync').SanityCheckCounts} expectedCounts
+ * @returns {boolean} Whether the server's counts differ from those expected only in the number of reviews.
+ */
+function hasOnlyOtherReviewCount(serverCounts, expectedCounts) {
+    return (
+        Number.isSafeInteger(serverCounts.reviews) && serverCounts.reviews >= 0 &&
+        serverCounts.cards === expectedCounts.cards &&
+        serverCounts.notes === expectedCounts.notes &&
+        serverCounts.notetypes === expectedCounts.notetypes &&
+        serverCounts.decks === expectedCounts.decks &&
+        serverCounts.deckPresets === expectedCounts.deckPresets
+    );
+}
+
+/**
+ * A note of a note type that is not a cloze one and has one template has one card, of that template. Other note types'
+ * cards depend on what their templates show.
+ * @param {import('anki-sync').Notetype} notetype
+ * @returns {boolean}
+ */
+function canAddNotesOfType(notetype) {
+    return !notetype.cloze && notetype.templateCount === 1;
+}
+
+/**
+ * Ends a sync without keeping anything that it changed.
+ * @param {AnkiSyncClient} client
+ */
+async function abortSync(client) {
+    try {
+        await client.abort();
+    } catch (e) {
+        // NOP
+    }
+}
+
+/**
+ * @returns {string} A random 64-bit number in Anki's base-91 alphabet, as Anki makes the guids of notes.
+ */
+function createGuid() {
+    let value = crypto.getRandomValues(new BigUint64Array(1))[0];
+    const base = BigInt(GUID_ALPHABET.length);
+    let guid = '';
+    while (value > 0n) {
+        guid = GUID_ALPHABET[Number(value % base)] + guid;
+        value /= base;
+    }
+    return guid;
+}
+
+/**
+ * @param {number} nextPosition
+ * @returns {number} A position for a new card in a random place in the queue of new cards, as Anki picks one
+ *   (random_position in rslib/src/notetype/cardgen.rs): from 1 to below the next position or 1000, if that is more.
+ */
+function getRandomPosition(nextPosition) {
+    const end = Math.max(nextPosition, 1000);
+    return 1 + Math.floor((crypto.getRandomValues(new Uint32Array(1))[0] / 0x100000000) * (end - 1));
+}
+
+/**
+ * @param {unknown} value
+ * @returns {boolean} Whether every number in the value is a safe integer or not an integer, so that it is sent back as
+ *   it was received.
+ */
+function hasOnlySafeNumbers(value) {
+    if (typeof value === 'number') { return !Number.isInteger(value) || Number.isSafeInteger(value); }
+    if (Array.isArray(value)) { return value.every((item) => hasOnlySafeNumbers(item)); }
+    if (typeof value === 'object' && value !== null) { return Object.values(value).every((item) => hasOnlySafeNumbers(item)); }
+    return true;
 }
 
 /**

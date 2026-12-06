@@ -191,12 +191,15 @@ type ApiSurface = {
         };
         return: Anki.NoteId | null;
     };
-    /** Opens AnkiMobile to add a note, and gives a token to wait for it with, or null if it cannot be waited for. */
+    /**
+     * Adds a note to the sync server that AnkiMobile syncs with if it can, which gives the note's id. Otherwise opens
+     * AnkiMobile to add it, and gives a token to wait for it with, or null if it cannot be waited for.
+     */
     addAnkiMobileNote: {
         params: {
             note: Anki.Note;
         };
-        return: string | null;
+        return: {noteId: Anki.NoteId | null, token: string | null};
     };
     /** Whether AnkiMobile added the note, which is false if it did not report it in time. */
     waitForAnkiMobileNote: {

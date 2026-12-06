@@ -109,6 +109,22 @@ export class AnkiMobile {
     }
 
     /**
+     * The note as it is added to the sync server instead of through AnkiMobile. Its media files are on the sync
+     * server already, apart from those that could not be added to it: images are kept in the note.
+     * @param {import('anki').Note} note
+     * @returns {import('anki').Note}
+     * @throws {Error} If a field has audio that is not on the sync server.
+     */
+    getSyncServerNote(note) {
+        /** @type {import('anki').NoteFields} */
+        const fields = {};
+        for (const [name, value] of Object.entries(note.fields)) {
+            fields[name] = this._replaceMediaFileNames(name, value);
+        }
+        return {...note, fields};
+    }
+
+    /**
      * @param {import('anki').NoteId[]} noteIds
      * @returns {string}
      */
@@ -159,6 +175,17 @@ export class AnkiMobile {
             const dataUrl = this._media.get(fileName);
             if (typeof dataUrl !== 'undefined' && isFileDataUrl(dataUrl)) { return dataUrl; }
         }
+        return this._replaceMediaFileNames(name, value);
+    }
+
+    /**
+     * Puts the images that are kept to send with notes in the field.
+     * @param {string} name
+     * @param {string} value
+     * @returns {string}
+     * @throws {Error} If the field has other media that are kept.
+     */
+    _replaceMediaFileNames(name, value) {
         let result = value;
         for (const [mediaFileName, dataUrl] of this._media) {
             if (!result.includes(mediaFileName)) { continue; }
@@ -167,7 +194,7 @@ export class AnkiMobile {
                 result = result.replaceAll(mediaFileName, dataUrl);
             }
             if (result.includes(mediaFileName)) {
-                throw new Error(`AnkiMobile cannot add ${mediaFileName} to the field ${name}, since only images can be added to a field with other content`);
+                throw new Error(`Cannot add ${mediaFileName} to the field ${name}, since only images can be kept in a field with other content`);
             }
         }
         return result;
