@@ -1,6 +1,6 @@
 # Changes from upstream Yomitan
 
-This fork (the `safari` branch) is based on Yomitan's `master` at ee81f8dc (2026-11-07). It makes three
+This fork (the `safari` branch) is based on Yomitan's `master` at dec411cb (2026-11-30). It makes three
 large changes:
 
 - a new dictionary engine;
