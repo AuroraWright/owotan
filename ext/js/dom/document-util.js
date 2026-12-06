@@ -23,7 +23,7 @@
 let cssZoomSupported = null;
 
 /** @type {Set<?string>} */
-const FIREFOX_RECT_EXCLUDED_LANGUAGES = new Set(['th']);
+const FIREFOX_RECT_EXCLUDED_LANGUAGES = new Set(['th', 'lo']);
 
 /**
  * The flag in `MouseEvent.buttons` of each `MouseEvent.button`, whose middle and right buttons are in the other order.
